@@ -573,7 +573,7 @@ function Detect.FPSSample(now, cfg, inInstance)
         fpsState.ewma = fpsState.ewma + alpha * (value - fpsState.ewma)
     end
 
-    local warmupSeconds = tonumber(cfg and cfg.warmupSeconds) or 5
+    local warmupSeconds = tonumber(cfg and cfg.warmupSeconds) or 8
     if (now - fpsState.warmupStart) < warmupSeconds then
         return false
     end
@@ -598,9 +598,9 @@ function Detect.FPSSample(now, cfg, inInstance)
     local baselineAlpha = tonumber(cfg and cfg.baselineAlpha) or 0.05
     if baselineAlpha < 0 then baselineAlpha = 0 end
     if baselineAlpha > 1 then baselineAlpha = 1 end
-    local dropRatio = tonumber(cfg and cfg.dropRatio) or 0.65
+    local dropRatio = tonumber(cfg and cfg.dropRatio) or 0.55
     local recoverRatio = tonumber(cfg and cfg.recoverRatio) or 0.9
-    local triggerSeconds = tonumber(cfg and cfg.triggerSeconds) or 5
+    local triggerSeconds = tonumber(cfg and cfg.triggerSeconds) or 8
     local minHold = tonumber(cfg and cfg.minHoldSeconds) or 30
     local maxHold = tonumber(cfg and cfg.maxHoldSeconds) or 300
     local recoverSeconds = tonumber(cfg and cfg.recoverSeconds) or 10

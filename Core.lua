@@ -29,7 +29,6 @@ local eventFrame = nil
 local selfWriting = false
 local forcedHidden = false
 local lastAppliedSuppress = false
-local suppressTransitionNotice = false
 local pendingHide = false
 local pendingRestore = false
 local lastPendingRetryAt = -1000
@@ -54,6 +53,7 @@ local lastInstanceState = nil
 
 local loadGen = 0
 local zoneGen = 0
+local pendingFpsReset = false
 local tickerStarted = false
 local fallbackAcc = 0
 local fallbackTimers = {}
@@ -243,16 +243,25 @@ local function InitializeDB()
 
     local fps = DB.fps
     if fps.enabled == nil then fps.enabled = true end
-    if fps.triggerSeconds == nil then fps.triggerSeconds = 5 end
-    if fps.dropRatio == nil then fps.dropRatio = 0.65 end
+    if fps.triggerSeconds == nil then fps.triggerSeconds = 8 end
+    if fps.dropRatio == nil then fps.dropRatio = 0.55 end
     if fps.recoverRatio == nil then fps.recoverRatio = 0.9 end
     if fps.minHoldSeconds == nil then fps.minHoldSeconds = 30 end
     if fps.maxHoldSeconds == nil then fps.maxHoldSeconds = 300 end
     if fps.recoverSeconds == nil then fps.recoverSeconds = 10 end
     if fps.backoffWindowSeconds == nil then fps.backoffWindowSeconds = 60 end
-    if fps.warmupSeconds == nil then fps.warmupSeconds = 5 end
+    if fps.warmupSeconds == nil then fps.warmupSeconds = 8 end
     if fps.alpha == nil then fps.alpha = 0.2 end
     if fps.baselineAlpha == nil then fps.baselineAlpha = 0.05 end
+
+    -- One-time migration for existing SavedVariables to relaxed FPS thresholds.
+    local fpsSettingVersion = tonumber(DB.fpsSettingVersion)
+    if fpsSettingVersion == nil or fpsSettingVersion < 2 then
+        DB.fps.dropRatio = 0.55
+        DB.fps.triggerSeconds = 8
+        DB.fps.warmupSeconds = 8
+        DB.fpsSettingVersion = 2
+    end
 
     if DB.minimap.angle == nil then DB.minimap.angle = 225 end
 
@@ -764,25 +773,27 @@ local function EvaluateAll(now, doLocation)
     if doLocation then
         trans = UpdateLocation(now)
         lastCityCheckAt = now
+        if pendingFpsReset then
+            pendingFpsReset = false
+            Detect.FPSReset(now)
+        end
     end
     local prevSuppress = lastAppliedSuppress
     local prevFps = Detect.IsFPSSuppressed()
     EvaluateRules(now)
     local suppress = ComputeSuppress()
     UpdateState(now, suppress)
-    if not suppressTransitionNotice then
-        if suppress and not prevSuppress then
-            if Detect.IsFPSSuppressed() then
-                ns.ShowScreenNotice(L("PROMPT_FPS_HIDDEN"), 0.55, 1, 0.65)
-            else
-                ns.ShowScreenNotice(L("PROMPT_HIDDEN"), 0.55, 1, 0.65)
-            end
-        elseif not suppress and prevSuppress then
-            if prevFps and not Detect.IsFPSSuppressed() then
-                ns.ShowScreenNotice(L("PROMPT_FPS_RESTORED"), 1, 0.85, 0.4)
-            else
-                ns.ShowScreenNotice(L("PROMPT_RESTORED"), 1, 0.85, 0.4)
-            end
+    if suppress and not prevSuppress then
+        if Detect.IsFPSSuppressed() then
+            ns.ShowScreenNotice(L("PROMPT_FPS_HIDDEN"), 1, 0.85, 0.4)
+        else
+            ns.ShowScreenNotice(L("PROMPT_HIDDEN"), 1, 0.85, 0.4)
+        end
+    elseif not suppress and prevSuppress then
+        if prevFps and not Detect.IsFPSSuppressed() then
+            ns.ShowScreenNotice(L("PROMPT_FPS_RESTORED"), 0.55, 1, 0.65)
+        else
+            ns.ShowScreenNotice(L("PROMPT_RESTORED"), 0.55, 1, 0.65)
         end
     end
     if trans then
@@ -987,10 +998,7 @@ function ns.SetEnabled(enabled)
         ns.Notify(L("DISABLED"))
     else
         local now = Detect.Now()
-        local prevSuppressNotice = suppressTransitionNotice
-        suppressTransitionNotice = true
         EvaluateAll(now, true)
-        suppressTransitionNotice = prevSuppressNotice
         RetryPending(now)
         UpdateExperimental(now)
         NotifyUI()
@@ -1246,9 +1254,7 @@ local function HandleEvent(event, arg1)
         or event == "ZONE_CHANGED"
         or event == "ZONE_CHANGED_INDOORS" then
         if event == "ZONE_CHANGED_NEW_AREA" then
-            local now = Detect.Now()
-            Detect.FPSReset(now)
-            EvaluateAll(now, false)
+            pendingFpsReset = true
         end
         zoneGen = zoneGen + 1
         local gen = zoneGen

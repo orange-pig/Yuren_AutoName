@@ -130,8 +130,8 @@ local function ShowButtonTooltip(button)
     end
     tooltip:AddLine(titleText .. "  " .. statusText, 1, 1, 1)
     tooltip:AddLine(L("TIP_DESC"), 0.9, 0.9, 0.9, true)
+    tooltip:AddLine(" ")
     if state.suppress == true then
-        tooltip:AddLine(" ")
         tooltip:AddLine(L("TIP_REASON", BuildReasonText(state)), 0.9, 0.9, 0.9)
     end
     tooltip:AddLine(L("TIP_CLICK"), 0.8, 0.8, 0.8)
