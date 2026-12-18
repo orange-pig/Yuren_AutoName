@@ -787,15 +787,15 @@ local function EvaluateAll(now, doLocation)
     UpdateState(now, suppress)
     if suppress and not prevSuppress then
         if Detect.IsFPSSuppressed() then
-            ns.ShowScreenNotice(L("PROMPT_FPS_HIDDEN"), 1, 0.85, 0.4)
+            ns.ShowScreenNotice(L("PROMPT_FPS_HIDDEN"), 0.80, 0.45, 1)
         else
-            ns.ShowScreenNotice(L("PROMPT_HIDDEN"), 1, 0.85, 0.4)
+            ns.ShowScreenNotice(L("PROMPT_HIDDEN"), 0.80, 0.45, 1)
         end
     elseif not suppress and prevSuppress then
         if prevFps and not Detect.IsFPSSuppressed() then
-            ns.ShowScreenNotice(L("PROMPT_FPS_RESTORED"), 0.55, 1, 0.65)
+            ns.ShowScreenNotice(L("PROMPT_FPS_RESTORED"), 0.55, 1, 0.40)
         else
-            ns.ShowScreenNotice(L("PROMPT_RESTORED"), 0.55, 1, 0.65)
+            ns.ShowScreenNotice(L("PROMPT_RESTORED"), 0.55, 1, 0.40)
         end
     end
     if trans then
