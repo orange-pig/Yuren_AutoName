@@ -11,6 +11,7 @@ local buttonAttachedToMinimap = false
 
 local ICON_ENABLED_TEXTURE = "Interface\\AddOns\\Yuren_AutoName\\Media\\murloc_on"
 local ICON_DISABLED_TEXTURE = "Interface\\AddOns\\Yuren_AutoName\\Media\\murloc_off"
+local ICON_HIDDEN_TEXTURE = "Interface\\AddOns\\Yuren_AutoName\\Media\\murloc_hidden"
 
 local function Atan2(y, x)
     if math.atan2 then return math.atan2(y, x) end
@@ -98,23 +99,68 @@ local function UpdateButtonVisual()
         state = ns.GetState()
     end)
     if not state then return end
-    local enabled = state.enabled == true
+    local texture = ICON_ENABLED_TEXTURE
+    if state.enabled ~= true then
+        texture = ICON_DISABLED_TEXTURE
+    elseif state.suppress == true then
+        texture = ICON_HIDDEN_TEXTURE
+    end
     local icon = minimapButton.icon
     if icon then
         pcall(function()
-            if enabled then
-                icon:SetTexture(ICON_ENABLED_TEXTURE)
-            else
-                icon:SetTexture(ICON_DISABLED_TEXTURE)
-            end
+            icon:SetTexture(texture)
             icon:SetVertexColor(1, 1, 1)
             icon:SetAlpha(1)
         end)
     end
 end
 
+local function ShowButtonTooltip(button)
+    local tooltip = rawget(_G, "GameTooltip")
+    if not tooltip or not button then return end
+    local state = ns.GetState()
+    if not state then return end
+    tooltip:SetOwner(button, "ANCHOR_LEFT")
+    local titleText = "|cffffd100" .. L("TIP_TITLE") .. "|r"
+    local statusText
+    if state.enabled then
+        statusText = "|cff66ff66" .. L("TIP_STATUS_ENABLED") .. "|r"
+    else
+        statusText = "|cffff5555" .. L("TIP_STATUS_DISABLED") .. "|r"
+    end
+    tooltip:AddLine(titleText .. "  " .. statusText, 1, 1, 1)
+    tooltip:AddLine(L("TIP_DESC"), 0.9, 0.9, 0.9, true)
+    if state.suppress == true then
+        tooltip:AddLine(" ")
+        tooltip:AddLine(L("TIP_REASON", BuildReasonText(state)), 0.9, 0.9, 0.9)
+    end
+    tooltip:AddLine(L("TIP_CLICK"), 0.8, 0.8, 0.8)
+    tooltip:Show()
+end
+
 ns.UI.Refresh = function()
     pcall(UpdateButtonVisual)
+    pcall(function()
+        if not minimapButton then return end
+        local tooltip = rawget(_G, "GameTooltip")
+        if not tooltip then return end
+        local owned = false
+        if type(tooltip.IsOwned) == "function" then
+            local ok, result = pcall(tooltip.IsOwned, tooltip, minimapButton)
+            if ok then
+                owned = result == true
+            end
+        end
+        if not owned and type(tooltip.GetOwner) == "function" then
+            local ok, owner = pcall(tooltip.GetOwner, tooltip)
+            if ok then
+                owned = owner == minimapButton
+            end
+        end
+        if owned then
+            ShowButtonTooltip(minimapButton)
+        end
+    end)
 end
 
 local function CreateMinimapButton()
@@ -177,22 +223,7 @@ local function CreateMinimapButton()
 
     button:SetScript("OnEnter", function(self)
         pcall(function()
-            local tooltip = rawget(_G, "GameTooltip")
-            if not tooltip then return end
-            local state = ns.GetState()
-            tooltip:SetOwner(self, "ANCHOR_LEFT")
-            local titleText = "|cffffd100" .. L("TIP_TITLE") .. "|r"
-            local statusText
-            if state.enabled then
-                statusText = "|cff66ff66" .. L("TIP_STATUS_ENABLED") .. "|r"
-            else
-                statusText = "|cffff5555" .. L("TIP_STATUS_DISABLED") .. "|r"
-            end
-            tooltip:AddLine(titleText .. "  " .. statusText, 1, 1, 1)
-            tooltip:AddLine(L("TIP_DESC"), 0.9, 0.9, 0.9, true)
-            tooltip:AddLine(L("TIP_REASON", BuildReasonText(state)), 0.9, 0.9, 0.9)
-            tooltip:AddLine(L("TIP_CLICK"), 0.8, 0.8, 0.8)
-            tooltip:Show()
+            ShowButtonTooltip(self)
         end)
     end)
 

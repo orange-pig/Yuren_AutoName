@@ -29,6 +29,7 @@ local eventFrame = nil
 local selfWriting = false
 local forcedHidden = false
 local lastAppliedSuppress = false
+local suppressTransitionNotice = false
 local pendingHide = false
 local pendingRestore = false
 local lastPendingRetryAt = -1000
@@ -143,21 +144,13 @@ local function EnsureScreenNoticeFrame()
         frame:Hide()
     end)
     local okText, text = pcall(function()
-        return frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightLarge")
+        return frame:CreateFontString(nil, "OVERLAY", "GameFontHighlight")
     end)
     if not okText or text == nil then return frame end
     screenNoticeText = text
     pcall(function()
         text:SetPoint("CENTER")
         text:SetJustifyH("CENTER")
-        if type(text.GetFont) == "function" then
-            local font = text:GetFont()
-            if font ~= nil then
-                text:SetFont(font, 22, "OUTLINE")
-            end
-        end
-        text:SetShadowColor(0, 0, 0, 1)
-        text:SetShadowOffset(1, -1)
     end)
     return frame
 end
@@ -456,7 +449,7 @@ local function ReassertCVars()
     end
 end
 
--- City detection state and notifications ---------------------------------
+-- City detection state ---------------------------------------------------
 
 local function NormalizeZoneName(text)
     if type(text) ~= "string" then return nil end
@@ -505,33 +498,6 @@ local function UpdateLocation(now)
         end
     end
     return trans
-end
-
-local function EmitCityTransition(trans, suppress)
-    if not trans or not DB then return end
-    if not (DB.enabled == true and DB.notifyCity == true) then return end
-    if trans.kind == "initial" then
-        local msg = L("LOGIN_IN_CITY", trans.cityName)
-        ns.Notify(msg)
-        ns.ShowScreenNotice(msg, 0.55, 1, 0.65)
-    elseif trans.kind == "enter" then
-        local msg = L("CITY_ENTER", trans.cityName)
-        ns.Notify(msg)
-        ns.ShowScreenNotice(msg, 0.55, 1, 0.65)
-    elseif trans.kind == "leave" then
-        local inInstance = Detect.IsInInstance()
-        local crowd = (not inInstance) and Detect.IsCrowdSuppressed() or false
-        local fps = (not inInstance) and Detect.IsFPSSuppressed() or false
-        if DB.enabled == true and (crowd or fps) then
-            local msg = L("CITY_LEAVE_STILL_HIDDEN", trans.cityName)
-            ns.Notify(msg)
-            ns.ShowScreenNotice(msg, 1, 0.72, 0.4)
-        else
-            local msg = L("CITY_LEAVE_RESTORED", trans.cityName)
-            ns.Notify(msg)
-            ns.ShowScreenNotice(msg, 1, 0.85, 0.4)
-        end
-    end
 end
 
 -- Experimental group name keep -------------------------------------------
@@ -799,11 +765,27 @@ local function EvaluateAll(now, doLocation)
         trans = UpdateLocation(now)
         lastCityCheckAt = now
     end
+    local prevSuppress = lastAppliedSuppress
+    local prevFps = Detect.IsFPSSuppressed()
     EvaluateRules(now)
     local suppress = ComputeSuppress()
     UpdateState(now, suppress)
+    if not suppressTransitionNotice then
+        if suppress and not prevSuppress then
+            if Detect.IsFPSSuppressed() then
+                ns.ShowScreenNotice(L("PROMPT_FPS_HIDDEN"), 0.55, 1, 0.65)
+            else
+                ns.ShowScreenNotice(L("PROMPT_HIDDEN"), 0.55, 1, 0.65)
+            end
+        elseif not suppress and prevSuppress then
+            if prevFps and not Detect.IsFPSSuppressed() then
+                ns.ShowScreenNotice(L("PROMPT_FPS_RESTORED"), 1, 0.85, 0.4)
+            else
+                ns.ShowScreenNotice(L("PROMPT_RESTORED"), 1, 0.85, 0.4)
+            end
+        end
+    end
     if trans then
-        EmitCityTransition(trans, suppress)
         NotifyUI()
     end
     UpdateExperimental(now)
@@ -1003,15 +985,16 @@ function ns.SetEnabled(enabled)
         UpdateExperimental(Detect.Now())
         NotifyUI()
         ns.Notify(L("DISABLED"))
-        ns.ShowScreenNotice(L("DISABLED"), 1, 0.55, 0.55)
     else
         local now = Detect.Now()
+        local prevSuppressNotice = suppressTransitionNotice
+        suppressTransitionNotice = true
         EvaluateAll(now, true)
+        suppressTransitionNotice = prevSuppressNotice
         RetryPending(now)
         UpdateExperimental(now)
         NotifyUI()
         ns.Notify(L("ENABLED"))
-        ns.ShowScreenNotice(L("ENABLED"), 0.55, 1, 0.65)
     end
 end
 
