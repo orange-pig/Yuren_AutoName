@@ -6,7 +6,7 @@
 ## Notes: Automatically hides player and minion names in major cities or crowded areas to reduce frame drops and stuttering.
 ## Notes-zhCN: 主城或人多时自动隐藏玩家及仆从名字，减少掉帧卡顿。
 ## Notes-zhTW: 主城或人多時自動隱藏玩家及僕從名字，減少掉幀卡頓。
-## Version: 0.1.9
+## Version: 0.1.10
 ## SavedVariables: YurenAutoNameDB
 
 Locales.lua

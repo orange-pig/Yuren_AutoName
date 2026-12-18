@@ -297,7 +297,6 @@ local function PrintHelp()
         "HELP_DEBUG",
         "HELP_CITY",
         "HELP_BASELINE",
-        "HELP_EXPERIMENTAL",
         "HELP_CROWD",
         "HELP_FPS",
     }
@@ -322,11 +321,6 @@ local function PrintStatus()
     ns.Notify(L("STATUS_SUPPRESSED") .. ": " .. (state.suppress and L("TEXT_YES") or L("TEXT_NO")))
     ns.Notify(L("STATUS_REASONS") .. ": " .. BuildReasonText(state))
     ns.Notify(L("STATUS_FPS") .. ": " .. FormatNumber(state.fpsEwma) .. " / " .. FormatNumber(state.fpsBaseline))
-    local expState = state.experimentalEnabled and L("TEXT_ON") or L("TEXT_OFF")
-    if state.experimentalEnabled then
-        expState = expState .. " (" .. (state.experimentalActive and L("TEXT_ACTIVE") or L("TEXT_INACTIVE")) .. ")"
-    end
-    ns.Notify(L("STATUS_EXPERIMENTAL") .. ": " .. expState)
 end
 
 local function PrintBaseline()
@@ -400,14 +394,6 @@ local function PrintDebug()
     ns.Notify(L("DEBUG_PENDING") .. ": "
         .. L("DEBUG_PENDING_HIDE") .. "=" .. (state.pendingHide and L("TEXT_YES") or L("TEXT_NO")) .. ", "
         .. L("DEBUG_PENDING_RESTORE") .. "=" .. (state.pendingRestore and L("TEXT_YES") or L("TEXT_NO")))
-    ns.Notify(L("DEBUG_EXPERIMENTAL") .. ": " .. L("DEBUG_EXPERIMENTAL_DETAIL",
-        state.experimentalEnabled and L("TEXT_ON") or L("TEXT_OFF"),
-        state.experimentalActive and L("TEXT_YES") or L("TEXT_NO"),
-        state.suppress and L("TEXT_YES") or L("TEXT_NO"),
-        state.inInstance and L("TEXT_YES") or L("TEXT_NO"),
-        state.inCombat and L("TEXT_YES") or L("TEXT_NO"),
-        state.friendlyNameHidden and L("TEXT_YES") or L("TEXT_NO")))
-    ns.Notify(L("DEBUG_TOUCHED") .. ": " .. tostring(state.touchedPlates or 0))
     ns.Notify(L("DEBUG_LOCALE") .. ": " .. tostring(ns.localeName or "enUS"))
 end
 
@@ -465,15 +451,6 @@ local function HandleSlash(msg)
             ns.ResetBaseline()
         else
             ns.Notify(L("HELP_BASELINE"))
-        end
-    elseif command == "experimental" then
-        local sub = string.lower(string.match(rest, "^(%S*)") or "")
-        if sub == "on" or sub == "enable" or sub == "1" then
-            ns.SetExperimental(true)
-        elseif sub == "off" or sub == "disable" or sub == "0" then
-            ns.SetExperimental(false)
-        else
-            ns.Notify(L("HELP_EXPERIMENTAL"))
         end
     elseif command == "crowd" then
         local sub, subRest = string.match(rest, "^(%S*)%s*(.*)$")

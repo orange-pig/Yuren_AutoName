@@ -58,14 +58,6 @@ local tickerStarted = false
 local fallbackAcc = 0
 local fallbackTimers = {}
 
-local expActive = false
-local expRefreshGen = 0
-local lastExpReviewAt = -1000
-local touchedList = {}
-local touchedSet = {}
-local expUpdateNameGuard = false
-local expHooked = false
-
 -- Shared init callback registry (UI registers its minimap button builder here).
 ns.initCallbacks = ns.initCallbacks or {}
 function ns.RegisterInit(fn)
@@ -230,7 +222,6 @@ local function InitializeDB()
 
     if DB.enabled == nil then DB.enabled = true end
     if DB.notifyCity == nil then DB.notifyCity = true end
-    if DB.experimentalKeepGroupNames == nil then DB.experimentalKeepGroupNames = false end
     if DB.applied == nil then DB.applied = false end
 
     local crowd = DB.crowd
@@ -511,252 +502,6 @@ local function UpdateLocation(now)
     return trans
 end
 
--- Experimental group name keep -------------------------------------------
-
-local function SafeIndex(obj, key)
-    if obj == nil then return nil end
-    local ok, value = pcall(function() return obj[key] end)
-    if not ok or Detect.IsSecret(value) then return nil end
-    return value
-end
-
-local function SafeSet(obj, key, value)
-    if obj == nil then return false end
-    local ok = pcall(function() obj[key] = value end)
-    return ok and true or false
-end
-
-local function IsGroupUnit(unit)
-    if type(unit) ~= "string" then return false end
-    if not (string.match(unit, "^raid%d+$") or string.match(unit, "^party%d+$")) then
-        return false
-    end
-    if not Detect.UnitExists(unit) then return false end
-    if Detect.IsUnitPlayer(unit) then return false end
-    return true
-end
-
-local function CallUpdateName(unitFrame)
-    local fn = rawget(_G, "CompactUnitFrame_UpdateName")
-    if type(fn) ~= "function" or unitFrame == nil then return end
-    expUpdateNameGuard = true
-    pcall(fn, unitFrame)
-    expUpdateNameGuard = false
-end
-
-local function TouchFrame(unitFrame)
-    if unitFrame == nil then return false end
-    local name = SafeIndex(unitFrame, "name")
-    if name == nil or Detect.IsSecret(name) then return false end
-    local okType, objType = pcall(function()
-        if name.GetObjectType then
-            return name:GetObjectType()
-        end
-        return nil
-    end)
-    if okType and objType ~= nil and objType ~= "FontString" then
-        return false
-    end
-    if not SafeSet(unitFrame, "forceShowUnitName", true) then
-        return false
-    end
-    if not touchedSet[unitFrame] then
-        touchedSet[unitFrame] = true
-        touchedList[#touchedList + 1] = unitFrame
-    end
-    return true
-end
-
-local function ClearAllTouched()
-    local list = touchedList
-    touchedList = {}
-    touchedSet = {}
-    for i = 1, #list do
-        local unitFrame = list[i]
-        SafeSet(unitFrame, "forceShowUnitName", nil)
-        CallUpdateName(unitFrame)
-    end
-end
-
-local function GetPlateForUnit(unit)
-    local namePlate = rawget(_G, "C_NamePlate")
-    if namePlate == nil then return nil end
-    local okGet, getPlate = pcall(function() return namePlate.GetNamePlateForUnit end)
-    if not okGet or type(getPlate) ~= "function" then return nil end
-    local ok, plate = pcall(getPlate, unit)
-    if not ok or plate == nil or Detect.IsSecret(plate) then return nil end
-    return plate
-end
-
-local function GetPlateUnitFrame(plate)
-    if plate == nil then return nil end
-    local unitFrame = SafeIndex(plate, "UnitFrame")
-    if unitFrame == nil then
-        unitFrame = SafeIndex(plate, "unitFrame")
-    end
-    if unitFrame == nil or Detect.IsSecret(unitFrame) then return nil end
-    return unitFrame
-end
-
-local function GetGroupUnits()
-    local units = {}
-    local seen = {}
-    local function add(unit)
-        if seen[unit] then return end
-        seen[unit] = true
-        if Detect.UnitExists(unit) and not Detect.IsUnitPlayer(unit) then
-            units[#units + 1] = unit
-        end
-    end
-    if Detect.IsInRaid() then
-        local count = 0
-        local getNum = rawget(_G, "GetNumGroupMembers")
-        if type(getNum) == "function" then
-            local ok, value = pcall(getNum)
-            if ok and not Detect.IsSecret(value) and type(value) == "number" then
-                count = value
-            end
-        end
-        if count <= 0 then count = 40 end
-        if count > 40 then count = 40 end
-        for i = 1, count do
-            add("raid" .. i)
-        end
-    else
-        for i = 1, 4 do
-            add("party" .. i)
-        end
-    end
-    return units
-end
-
-local function RefreshExperimental()
-    if not expActive then return end
-    if not DB or not DB.experimentalKeepGroupNames then return end
-    if Detect.IsInInstance() or Detect.IsInCombat() then return end
-
-    local units = GetGroupUnits()
-    local current = {}
-    local frames = {}
-    for i = 1, #units do
-        local plate = GetPlateForUnit(units[i])
-        local unitFrame = GetPlateUnitFrame(plate)
-        if unitFrame ~= nil and not current[unitFrame] then
-            current[unitFrame] = true
-            frames[#frames + 1] = unitFrame
-        end
-    end
-
-    local oldList = touchedList
-    local removeSet = {}
-    local hasRemoval = false
-    for i = 1, #oldList do
-        local unitFrame = oldList[i]
-        if not current[unitFrame] then
-            removeSet[unitFrame] = true
-            hasRemoval = true
-        end
-    end
-    if hasRemoval then
-        local newList = {}
-        for i = 1, #oldList do
-            local unitFrame = oldList[i]
-            if removeSet[unitFrame] then
-                touchedSet[unitFrame] = nil
-                SafeSet(unitFrame, "forceShowUnitName", nil)
-                CallUpdateName(unitFrame)
-            else
-                newList[#newList + 1] = unitFrame
-            end
-        end
-        touchedList = newList
-    end
-
-    for i = 1, #frames do
-        local unitFrame = frames[i]
-        if TouchFrame(unitFrame) then
-            CallUpdateName(unitFrame)
-        end
-    end
-end
-
-local function HookedUpdateName(unitFrame)
-    if expUpdateNameGuard then return end
-    if not expActive then return end
-    if not DB or not DB.experimentalKeepGroupNames then return end
-    if unitFrame == nil then return end
-    if Detect.IsInInstance() or Detect.IsInCombat() then return end
-
-    local touched = touchedSet[unitFrame] == true
-    if not touched then
-        local unit = SafeIndex(unitFrame, "unit")
-        if IsGroupUnit(unit) then
-            touched = TouchFrame(unitFrame)
-        end
-    end
-    if touched then
-        if SafeSet(unitFrame, "forceShowUnitName", true) then
-            CallUpdateName(unitFrame)
-        end
-    end
-end
-
-local function EnsureExperimentalHook()
-    if expHooked then return end
-    local fn = rawget(_G, "CompactUnitFrame_UpdateName")
-    local hookFn = rawget(_G, "hooksecurefunc")
-    if type(fn) ~= "function" or type(hookFn) ~= "function" then return end
-    local ok = pcall(hookFn, "CompactUnitFrame_UpdateName", HookedUpdateName)
-    if ok then
-        expHooked = true
-    end
-end
-
-local function EvaluateExpConditions()
-    if not DB then return false, "nodata" end
-    if not DB.experimentalKeepGroupNames then return false, "disabled" end
-    if not lastAppliedSuppress or not forcedHidden then return false, "not_suppressed" end
-    if Detect.IsInInstance() then return false, "instance" end
-    if Detect.IsInCombat() then return false, "combat" end
-    if Detect.GetCVar("UnitNameFriendlyPlayerName") ~= HIDDEN_VALUE then
-        return false, "cvar"
-    end
-    return true, "active"
-end
-
-local function ScheduleExperimentalRefresh(delay)
-    if not expActive then return end
-    expRefreshGen = expRefreshGen + 1
-    local gen = expRefreshGen
-    ScheduleAfter(delay or 0.1, function()
-        if gen ~= expRefreshGen or not DB then return end
-        if expActive then
-            RefreshExperimental()
-        end
-    end)
-end
-
-local function UpdateExperimental(now)
-    if not DB then return end
-    local ok = EvaluateExpConditions()
-    if ok then
-        EnsureExperimentalHook()
-        if not expActive then
-            expActive = true
-            lastExpReviewAt = tonumber(now) or Detect.Now()
-            RefreshExperimental()
-            NotifyUI()
-        end
-    else
-        if expActive then
-            expActive = false
-            expRefreshGen = expRefreshGen + 1
-            ClearAllTouched()
-            NotifyUI()
-        end
-    end
-end
-
 -- Rule evaluation and state application ---------------------------------
 
 local function EvaluateRules(now)
@@ -801,7 +546,6 @@ local function EvaluateAll(now, doLocation)
     if trans then
         NotifyUI()
     end
-    UpdateExperimental(now)
 end
 
 -- Public API used by UI ------------------------------------------------
@@ -818,7 +562,6 @@ function ns.GetState()
     local suppress, inCity, crowd, fps, inInstance = ComputeSuppress()
     local ewma, baseline, fpsSuppressed = Detect.GetFPSState()
     local crowdCount, crowdSuppressed = Detect.GetCrowdState()
-    local expCondition = EvaluateExpConditions()
     return {
         enabled = DB ~= nil and DB.enabled == true,
         suppress = suppress == true,
@@ -835,12 +578,6 @@ function ns.GetState()
         applied = DB ~= nil and DB.applied == true,
         pendingHide = pendingHide == true,
         pendingRestore = pendingRestore == true,
-        experimentalEnabled = DB ~= nil and DB.experimentalKeepGroupNames == true,
-        experimentalActive = expActive == true,
-        experimentalCondition = expCondition == true,
-        touchedPlates = #touchedList,
-        inCombat = Detect.IsInCombat(),
-        friendlyNameHidden = Detect.GetCVar("UnitNameFriendlyPlayerName") == HIDDEN_VALUE,
     }
 end
 
@@ -995,14 +732,12 @@ function ns.SetEnabled(enabled)
         if wasHidden or pendingRestore then
             RestoreAll()
         end
-        UpdateExperimental(Detect.Now())
         NotifyUI()
         ns.Notify(L("DISABLED"))
     else
         local now = Detect.Now()
         EvaluateAll(now, true)
         RetryPending(now)
-        UpdateExperimental(now)
         NotifyUI()
         ns.Notify(L("ENABLED"))
     end
@@ -1070,31 +805,6 @@ function ns.SetFPSRuleEnabled(enabled)
     NotifyUI()
 end
 
-local function FriendlyNameplatesDetected()
-    local value = Detect.GetCVar("nameplateShowFriendlyPlayers")
-    if value == nil then
-        value = Detect.GetCVar("nameplateShowFriends")
-    end
-    if value == nil then return false end
-    return value == "1" or value == "true" or value == "on"
-end
-
-function ns.SetExperimental(enabled)
-    if not DB then return end
-    local newValue = enabled and true or false
-    DB.experimentalKeepGroupNames = newValue
-    if newValue then
-        ns.Notify(L("EXPERIMENTAL_ON"))
-        if not FriendlyNameplatesDetected() then
-            ns.Notify(L("EXPERIMENTAL_NEED_PLATE"))
-        end
-    else
-        ns.Notify(L("EXPERIMENTAL_OFF"))
-    end
-    UpdateExperimental(Detect.Now())
-    NotifyUI()
-end
-
 -- Ticker -----------------------------------------------------------------
 
 local function OnTick()
@@ -1109,11 +819,6 @@ local function OnTick()
     if (pendingHide or pendingRestore) and (now - lastPendingRetryAt) >= 1 then
         lastPendingRetryAt = now
         RetryPending(now)
-        UpdateExperimental(now)
-    end
-    if expActive and (now - lastExpReviewAt) >= 1 then
-        lastExpReviewAt = now
-        RefreshExperimental()
     end
 end
 
@@ -1186,9 +891,6 @@ end
 
 local function HandleLogout()
     if not DB then return end
-    expActive = false
-    expRefreshGen = expRefreshGen + 1
-    ClearAllTouched()
     forcedHidden = false
     pendingHide = false
     lastAppliedSuppress = false
@@ -1204,7 +906,6 @@ local function HandleEvent(event, arg1)
                 pcall(ns.initCallbacks[i])
             end
         end
-        EnsureExperimentalHook()
         lastCityCheckAt = Detect.Now()
         StartTicker()
         loadGen = loadGen + 1
@@ -1231,9 +932,6 @@ local function HandleEvent(event, arg1)
         local now = Detect.Now()
         Detect.FPSReset(now)
         EvaluateAll(now, false)
-        if expActive then
-            ScheduleExperimentalRefresh(0.1)
-        end
         loadGen = loadGen + 1
         local gen = loadGen
         ScheduleAfter(0.5, function()
@@ -1280,31 +978,6 @@ local function HandleEvent(event, arg1)
         HandleLogout()
         return
     end
-
-    if event == "PLAYER_REGEN_ENABLED" then
-        local now = Detect.Now()
-        RetryPending(now)
-        EvaluateAll(now, false)
-        if expActive then
-            ScheduleExperimentalRefresh(0.05)
-        end
-        return
-    end
-
-    if event == "PLAYER_REGEN_DISABLED" then
-        UpdateExperimental(Detect.Now())
-        return
-    end
-
-    if event == "NAME_PLATE_UNIT_ADDED"
-        or event == "NAME_PLATE_UNIT_REMOVED"
-        or event == "GROUP_ROSTER_UPDATE"
-        or event == "COMPACT_UNIT_FRAME_PROFILE_AUTOACTIVATEPVE" then
-        if expActive then
-            ScheduleExperimentalRefresh(0.1)
-        end
-        return
-    end
 end
 
 -- Frame creation and event registration ---------------------------------
@@ -1319,12 +992,6 @@ local REGISTERED_EVENTS = {
     "ZONE_CHANGED_INDOORS",
     "CVAR_UPDATE",
     "PLAYER_LOGOUT",
-    "PLAYER_REGEN_ENABLED",
-    "PLAYER_REGEN_DISABLED",
-    "NAME_PLATE_UNIT_ADDED",
-    "NAME_PLATE_UNIT_REMOVED",
-    "GROUP_ROSTER_UPDATE",
-    "COMPACT_UNIT_FRAME_PROFILE_AUTOACTIVATEPVE",
 }
 for i = 1, #REGISTERED_EVENTS do
     pcall(function()
