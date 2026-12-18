@@ -253,6 +253,7 @@ local function InitializeDB()
     if fps.warmupSeconds == nil then fps.warmupSeconds = 8 end
     if fps.alpha == nil then fps.alpha = 0.2 end
     if fps.baselineAlpha == nil then fps.baselineAlpha = 0.05 end
+    if fps.minFps == nil then fps.minFps = 75 end
 
     -- One-time migration for existing SavedVariables to relaxed FPS thresholds.
     local fpsSettingVersion = tonumber(DB.fpsSettingVersion)
@@ -260,6 +261,7 @@ local function InitializeDB()
         DB.fps.dropRatio = 0.55
         DB.fps.triggerSeconds = 8
         DB.fps.warmupSeconds = 8
+        DB.fps.minFps = 75
         DB.fpsSettingVersion = 2
     end
 

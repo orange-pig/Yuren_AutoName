@@ -556,12 +556,52 @@ function Detect.FPSSample(now, cfg, inInstance)
         return false
     end
 
+    -- Gap guard: a large jump means the timer/frames were paused or throttled
+    -- (e.g. minimized window), so discard this sample and restart warmup.
+    if fpsState.lastSampleAt ~= nil then
+        local gap = now - fpsState.lastSampleAt
+        if gap > 1.25 then
+            fpsState.lowSince = nil
+            fpsState.highSince = nil
+            fpsState.warmupStart = now
+            fpsState.lastSampleAt = now
+            return false
+        end
+    end
+
     local getFPS = rawget(_G, "GetFramerate")
     if type(getFPS) ~= "function" then return false end
     local ok, value = pcall(getFPS)
     if not ok or isSecretValue(value) or type(value) ~= "number" or value <= 0 then
         return false
     end
+
+    -- Background FPS cap guard: if the game caps framerate while in background
+    -- and the raw sample sits near that cap, skip the sample and restart warmup.
+    local useBkRaw = Detect.GetCVar("useMaxFPSBk")
+    local useBk = false
+    if useBkRaw ~= nil then
+        local lowered = string.lower(useBkRaw)
+        if lowered == "1" or lowered == "true" then
+            useBk = true
+        else
+            local numeric = tonumber(useBkRaw)
+            if numeric ~= nil and numeric ~= 0 then useBk = true end
+        end
+    end
+    if useBk then
+        local cap = tonumber(Detect.GetCVar("maxFPSBk"))
+        if cap == nil or cap <= 0 then cap = 30 end
+        if math.abs(value - cap) <= 3 then
+            fpsState.lowSince = nil
+            fpsState.highSince = nil
+            fpsState.warmupStart = now
+            fpsState.lastSampleAt = now
+            fpsState.lastSample = value
+            return false
+        end
+    end
+
     fpsState.lastSampleAt = now
     fpsState.lastSample = value
 
@@ -605,6 +645,7 @@ function Detect.FPSSample(now, cfg, inInstance)
     local maxHold = tonumber(cfg and cfg.maxHoldSeconds) or 300
     local recoverSeconds = tonumber(cfg and cfg.recoverSeconds) or 10
     local backoffWindow = tonumber(cfg and cfg.backoffWindowSeconds) or 60
+    local minFps = tonumber(cfg and cfg.minFps) or 75
     if maxHold < minHold then maxHold = minHold end
     if triggerSeconds < 0 then triggerSeconds = 0 end
     if recoverSeconds < 0 then recoverSeconds = 0 end
@@ -618,7 +659,10 @@ function Detect.FPSSample(now, cfg, inInstance)
     if not fpsState.suppressed then
         fpsState.highSince = nil
         local threshold = fpsState.baseline * dropRatio
-        if fpsState.ewma < threshold then
+        if fpsState.ewma > minFps then
+            -- Smooth FPS above the absolute floor: treat as fluid, do not trigger.
+            fpsState.lowSince = nil
+        elseif fpsState.ewma < threshold then
             if fpsState.lowSince == nil then fpsState.lowSince = now end
             if (now - fpsState.lowSince) >= triggerSeconds then
                 fpsState.suppressed = true
