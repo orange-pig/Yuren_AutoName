@@ -640,7 +640,7 @@ function Detect.FPSSample(now, cfg, inInstance)
     if baselineAlpha > 1 then baselineAlpha = 1 end
     local dropRatio = tonumber(cfg and cfg.dropRatio) or 0.55
     local recoverRatio = tonumber(cfg and cfg.recoverRatio) or 0.9
-    local triggerSeconds = tonumber(cfg and cfg.triggerSeconds) or 8
+    local triggerSeconds = tonumber(cfg and cfg.triggerSeconds) or 5
     local minHold = tonumber(cfg and cfg.minHoldSeconds) or 30
     local maxHold = tonumber(cfg and cfg.maxHoldSeconds) or 300
     local recoverSeconds = tonumber(cfg and cfg.recoverSeconds) or 10

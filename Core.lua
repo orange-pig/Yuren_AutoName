@@ -234,7 +234,7 @@ local function InitializeDB()
 
     local fps = DB.fps
     if fps.enabled == nil then fps.enabled = true end
-    if fps.triggerSeconds == nil then fps.triggerSeconds = 8 end
+    if fps.triggerSeconds == nil then fps.triggerSeconds = 5 end
     if fps.dropRatio == nil then fps.dropRatio = 0.55 end
     if fps.recoverRatio == nil then fps.recoverRatio = 0.9 end
     if fps.minHoldSeconds == nil then fps.minHoldSeconds = 30 end
@@ -254,6 +254,13 @@ local function InitializeDB()
         DB.fps.warmupSeconds = 8
         DB.fps.minFps = 75
         DB.fpsSettingVersion = 2
+    end
+
+    -- v3: shorten the FPS trigger duration from 8s to 5s.
+    local fpsSettingVersionV3 = tonumber(DB.fpsSettingVersion)
+    if fpsSettingVersionV3 == nil or fpsSettingVersionV3 < 3 then
+        DB.fps.triggerSeconds = 5
+        DB.fpsSettingVersion = 3
     end
 
     if DB.minimap.angle == nil then DB.minimap.angle = 225 end
@@ -505,6 +512,7 @@ end
 -- Rule evaluation and state application ---------------------------------
 
 local function EvaluateRules(now)
+    if DB.enabled ~= true then return false end
     local inInstance = Detect.IsInInstance()
     local crowdChanged = Detect.CrowdSample(now, DB.crowd, inInstance)
     local fpsChanged = Detect.FPSSample(now, DB.fps, inInstance)
@@ -729,6 +737,7 @@ function ns.SetEnabled(enabled)
         forcedHidden = false
         pendingHide = false
         lastAppliedSuppress = false
+        Detect.FPSReset(Detect.Now())
         if wasHidden or pendingRestore then
             RestoreAll()
         end
